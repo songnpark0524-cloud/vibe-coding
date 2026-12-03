@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>집중 할 일</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --bg-accent: #e7efe8;
+      --card: #fffcf7;
+      --ink: #1c1915;
+      --muted: #6f675e;
+      --line: #e6dfd4;
+      --accent: #0f766e;
+      --accent-soft: #d7f3ee;
+      --danger: #b4534a;
+      --shadow: 0 18px 50px rgba(60, 42, 20, 0.08);
+      --ring: #d8cfc3;
+      --done: #8a8176;
+    }
+
+    [data-theme="dark"] {
+      --bg: #121614;
+      --bg-accent: #1a2420;
+      --card: #1c2220;
+      --ink: #f4efe6;
+      --muted: #b3aaa0;
+      --line: #2d3632;
+      --accent: #5eead4;
+      --accent-soft: #14332e;
+      --danger: #f0a39a;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+      --ring: #31403b;
+      --done: #8d857c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 10% -10%, var(--bg-accent), transparent 60%),
+        var(--bg);
+    }
+
+    .wrap {
+      width: min(920px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 36px 0 56px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 32px;
+      letter-spacing: -0.04em;
+    }
+
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .theme-btn,
+    button,
+    input {
+      font: inherit;
+    }
+
+    .theme-btn {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 10px 14px;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+
+    .theme-btn:hover { border-color: var(--accent); }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .timer {
+      padding: 28px 24px 24px;
+      text-align: center;
+    }
+
+    .timer h2,
+    .todos h2 {
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .clock-wrap {
+      width: 210px;
+      height: 210px;
+      margin: 22px auto 8px;
+      position: relative;
+    }
+
+    .clock-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+
+    .track { fill: none; stroke: var(--ring); stroke-width: 10; }
+    .progress {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 10;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.4s linear;
+    }
+
+    .time {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 48px;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.04em;
+      font-weight: 650;
+    }
+
+    .status {
+      min-height: 22px;
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .timer-actions,
+    .composer {
+      display: flex;
+      gap: 8px;
+    }
+
+    .timer-actions { justify-content: center; }
+
+    button.primary,
+    button.ghost,
+    button.icon {
+      border: 0;
+      cursor: pointer;
+      border-radius: 14px;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #08332e;
+      padding: 12px 18px;
+      font-weight: 700;
+    }
+
+    [data-theme="light"] button.primary,
+    :root:not([data-theme="dark"]) button.primary { color: #f7fffd; }
+
+    [data-theme="dark"] button.primary { color: #08332e; }
+
+    button.ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      padding: 12px 16px;
+    }
+
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .todos { padding: 22px; }
+
+    .todos-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 16px;
+    }
+
+    .count { color: var(--muted); font-size: 13px; }
+
+    .composer { margin-bottom: 14px; }
+
+    input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--ink);
+      border-radius: 14px;
+      padding: 12px 14px;
+      outline: none;
+    }
+
+    input[type="text"]:focus { border-color: var(--accent); }
+
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+
+    li {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+
+    li.done .text {
+      color: var(--done);
+      text-decoration: line-through;
+    }
+
+    .check {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .text {
+      word-break: break-word;
+      line-height: 1.4;
+      cursor: text;
+      border-radius: 8px;
+    }
+
+    .text:hover { color: var(--accent); }
+
+    input.edit {
+      width: 100%;
+      min-width: 0;
+      flex: none;
+      border: 0;
+      border-bottom: 1px solid var(--accent);
+      border-radius: 0;
+      background: transparent;
+      color: var(--ink);
+      padding: 2px 0;
+    }
+
+    button.icon {
+      width: 36px;
+      height: 36px;
+      background: transparent;
+      color: var(--danger);
+      font-size: 18px;
+    }
+
+    .empty {
+      margin: 28px 0 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    @media (max-width: 760px) {
+      .layout { grid-template-columns: 1fr; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div>
+        <h1>집중 할 일</h1>
+        <p class="sub">할 일을 적고, 25분 동안 한 가지에만 집중해 보세요.</p>
+      </div>
+      <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">다크 모드</button>
+    </header>
+
+    <div class="layout">
+      <section class="card timer" aria-labelledby="timerTitle">
+        <h2 id="timerTitle">25분 집중 타이머</h2>
+        <div class="clock-wrap">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="track" cx="60" cy="60" r="52"></circle>
+            <circle class="progress" id="progress" cx="60" cy="60" r="52"></circle>
+          </svg>
+          <div class="time" id="time">25:00</div>
+        </div>
+        <p class="status" id="status" role="status">준비됐어요. 시작을 눌러 주세요.</p>
+        <div class="timer-actions">
+          <button class="primary" id="toggleBtn" type="button">시작</button>
+          <button class="ghost" id="resetBtn" type="button">초기화</button>
+        </div>
+      </section>
+
+      <section class="card todos" aria-labelledby="todoTitle">
+        <div class="todos-head">
+          <h2 id="todoTitle">할 일 목록</h2>
+          <span class="count" id="count">남은 할 일 0개</span>
+        </div>
+        <form class="composer" id="form">
+          <input id="input" type="text" maxlength="80" placeholder="할 일을 입력하세요" aria-label="할 일 입력" />
+          <button class="primary" type="submit">추가</button>
+        </form>
+        <ul id="list"></ul>
+        <p class="empty" id="empty">아직 할 일이 없어요. 위에 적어 보세요.</p>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const TOTAL = 25 * 60;
+    const CIRC = 2 * Math.PI * 52;
+
+    const themeBtn = document.getElementById("themeBtn");
+    const timeEl = document.getElementById("time");
+    const statusEl = document.getElementById("status");
+    const progress = document.getElementById("progress");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const list = document.getElementById("list");
+    const empty = document.getElementById("empty");
+    const countEl = document.getElementById("count");
+
+    progress.style.strokeDasharray = String(CIRC);
+
+    let remaining = TOTAL;
+    let running = false;
+    let timerId = null;
+    let todos = loadTodos();
+
+    function loadTodos() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("focus-todos") || "[]");
+        return Array.isArray(saved) ? saved : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveTodos() {
+      localStorage.setItem("focus-todos", JSON.stringify(todos));
+    }
+
+    function format(seconds) {
+      const m = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const s = String(seconds % 60).padStart(2, "0");
+      return m + ":" + s;
+    }
+
+    function paintTimer() {
+      timeEl.textContent = format(remaining);
+      const ratio = remaining / TOTAL;
+      progress.style.strokeDashoffset = String(CIRC * (1 - ratio));
+      document.title = running ? format(remaining) + " · 집중 할 일" : "집중 할 일";
+    }
+
+    function setStatus(text) {
+      statusEl.textContent = text;
+    }
+
+    function stopTick() {
+      clearInterval(timerId);
+      timerId = null;
+      running = false;
+      toggleBtn.textContent = remaining === TOTAL ? "시작" : "계속";
+    }
+
+    function finish() {
+      stopTick();
+      remaining = 0;
+      paintTimer();
+      toggleBtn.textContent = "시작";
+      toggleBtn.disabled = true;
+      setStatus("25분 집중을 마쳤어요. 잠깐 쉬어 가도 좋아요.");
+      document.title = "집중 완료 · 집중 할 일";
+    }
+
+    function tick() {
+      if (remaining <= 1) {
+        finish();
+        return;
+      }
+      remaining -= 1;
+      paintTimer();
+    }
+
+    function start() {
+      if (remaining <= 0) return;
+      running = true;
+      toggleBtn.textContent = "일시정지";
+      setStatus("집중하는 중이에요.");
+      timerId = setInterval(tick, 1000);
+      paintTimer();
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      if (running) {
+        stopTick();
+        setStatus("잠시 멈췄어요. 준비되면 계속을 눌러 주세요.");
+        paintTimer();
+      } else {
+        start();
+      }
+    });
+
+    resetBtn.addEventListener("click", () => {
+      stopTick();
+      remaining = TOTAL;
+      toggleBtn.disabled = false;
+      toggleBtn.textContent = "시작";
+      setStatus("준비됐어요. 시작을 눌러 주세요.");
+      paintTimer();
+    });
+
+    function beginEdit(item, textEl) {
+      const editor = document.createElement("input");
+      editor.type = "text";
+      editor.className = "edit";
+      editor.value = item.text;
+      editor.maxLength = 80;
+      editor.setAttribute("aria-label", "할 일 수정");
+      textEl.replaceWith(editor);
+      editor.focus();
+      editor.select();
+
+      let closed = false;
+      function finishEdit(save) {
+        if (closed) return;
+        closed = true;
+        if (save) {
+          const next = editor.value.trim();
+          if (next) item.text = next;
+          saveTodos();
+        }
+        render();
+      }
+
+      editor.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finishEdit(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finishEdit(false);
+        }
+      });
+      editor.addEventListener("blur", () => finishEdit(true));
+    }
+
+    function render() {
+      list.innerHTML = "";
+      const left = todos.filter((item) => !item.done).length;
+      countEl.textContent = "남은 할 일 " + left + "개";
+      empty.hidden = todos.length > 0;
+
+      todos.forEach((item) => {
+        const li = document.createElement("li");
+        if (item.done) li.classList.add("done");
+
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.className = "check";
+        check.checked = item.done;
+        check.setAttribute("aria-label", "완료 표시");
+        check.addEventListener("change", () => {
+          item.done = check.checked;
+          saveTodos();
+          render();
+        });
+
+        const text = document.createElement("span");
+        text.className = "text";
+        text.textContent = item.text;
+        text.title = "클릭하면 수정할 수 있어요";
+        text.addEventListener("click", () => beginEdit(item, text));
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "icon";
+        del.textContent = "×";
+        del.setAttribute("aria-label", "삭제");
+        del.addEventListener("click", () => {
+          todos = todos.filter((todo) => todo.id !== item.id);
+          saveTodos();
+          render();
+        });
+
+        li.append(check, text, del);
+        list.append(li);
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      todos.unshift({ id: Date.now(), text, done: false });
+      input.value = "";
+      saveTodos();
+      render();
+    });
+
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      const dark = theme === "dark";
+      themeBtn.textContent = dark ? "라이트 모드" : "다크 모드";
+      themeBtn.setAttribute("aria-pressed", String(dark));
+      localStorage.setItem("focus-theme", theme);
+    }
+
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+    });
+
+    const savedTheme = localStorage.getItem("focus-theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+    paintTimer();
+    render();
+  </script>
+</body>
+</html>
