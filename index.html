@@ -120,8 +120,32 @@
     .clock-wrap {
       width: 210px;
       height: 210px;
-      margin: 22px auto 8px;
+      margin: 14px auto 8px;
       position: relative;
+    }
+
+    .duration-options {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-top: 18px;
+    }
+
+    button.duration-option {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: transparent;
+      color: var(--ink);
+      padding: 9px 4px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    button.duration-option[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
 
     .clock-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -293,14 +317,20 @@
     <header>
       <div>
         <h1>집중 할 일</h1>
-        <p class="sub">할 일을 적고, 25분 동안 한 가지에만 집중해 보세요.</p>
+        <p class="sub">할 일을 적고, 한 가지에만 집중해 보세요.</p>
       </div>
       <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">다크 모드</button>
     </header>
 
     <div class="layout">
       <section class="card timer" aria-labelledby="timerTitle">
-        <h2 id="timerTitle">25분 집중 타이머</h2>
+        <h2 id="timerTitle">집중 타이머</h2>
+        <div class="duration-options" role="group" aria-label="집중 시간 선택">
+          <button class="duration-option" type="button" data-minutes="10" aria-pressed="false">10분</button>
+          <button class="duration-option" type="button" data-minutes="15" aria-pressed="false">15분</button>
+          <button class="duration-option" type="button" data-minutes="20" aria-pressed="false">20분</button>
+          <button class="duration-option" type="button" data-minutes="25" aria-pressed="true">25분</button>
+        </div>
         <div class="clock-wrap">
           <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle class="track" cx="60" cy="60" r="52"></circle>
@@ -331,10 +361,11 @@
   </main>
 
   <script>
-    const TOTAL = 25 * 60;
+    const DEFAULT_MINUTES = 25;
     const CIRC = 2 * Math.PI * 52;
 
     const themeBtn = document.getElementById("themeBtn");
+    const durationOptions = document.querySelectorAll(".duration-option");
     const timeEl = document.getElementById("time");
     const statusEl = document.getElementById("status");
     const progress = document.getElementById("progress");
@@ -348,7 +379,9 @@
 
     progress.style.strokeDasharray = String(CIRC);
 
-    let remaining = TOTAL;
+    let durationMinutes = DEFAULT_MINUTES;
+    let totalSeconds = durationMinutes * 60;
+    let remaining = totalSeconds;
     let running = false;
     let timerId = null;
     let todos = loadTodos();
@@ -374,7 +407,7 @@
 
     function paintTimer() {
       timeEl.textContent = format(remaining);
-      const ratio = remaining / TOTAL;
+      const ratio = remaining / totalSeconds;
       progress.style.strokeDashoffset = String(CIRC * (1 - ratio));
       document.title = running ? format(remaining) + " · 집중 할 일" : "집중 할 일";
     }
@@ -387,7 +420,10 @@
       clearInterval(timerId);
       timerId = null;
       running = false;
-      toggleBtn.textContent = remaining === TOTAL ? "시작" : "계속";
+      toggleBtn.textContent = remaining === totalSeconds ? "시작" : "계속";
+      durationOptions.forEach((option) => {
+        option.disabled = false;
+      });
     }
 
     function finish() {
@@ -396,7 +432,7 @@
       paintTimer();
       toggleBtn.textContent = "시작";
       toggleBtn.disabled = true;
-      setStatus("25분 집중을 마쳤어요. 잠깐 쉬어 가도 좋아요.");
+      setStatus(durationMinutes + "분 집중을 마쳤어요. 잠깐 쉬어 가도 좋아요.");
       document.title = "집중 완료 · 집중 할 일";
     }
 
@@ -413,6 +449,9 @@
       if (remaining <= 0) return;
       running = true;
       toggleBtn.textContent = "일시정지";
+      durationOptions.forEach((option) => {
+        option.disabled = true;
+      });
       setStatus("집중하는 중이에요.");
       timerId = setInterval(tick, 1000);
       paintTimer();
@@ -428,9 +467,25 @@
       }
     });
 
+    durationOptions.forEach((option) => {
+      option.addEventListener("click", () => {
+        if (running) return;
+        durationMinutes = Number(option.dataset.minutes);
+        totalSeconds = durationMinutes * 60;
+        remaining = totalSeconds;
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = "시작";
+        durationOptions.forEach((durationOption) => {
+          durationOption.setAttribute("aria-pressed", String(durationOption === option));
+        });
+        setStatus(durationMinutes + "분 집중으로 설정했어요. 시작을 눌러 주세요.");
+        paintTimer();
+      });
+    });
+
     resetBtn.addEventListener("click", () => {
       stopTick();
-      remaining = TOTAL;
+      remaining = totalSeconds;
       toggleBtn.disabled = false;
       toggleBtn.textContent = "시작";
       setStatus("준비됐어요. 시작을 눌러 주세요.");
