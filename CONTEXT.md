@@ -7,6 +7,7 @@
 - **핵심 목적**: 할 일을 빠르게 기록·관리하면서, 한 번에 한 가지 작업에 선택한 시간 동안 집중할 수 있는 가벼운 작업 환경 제공
 - **기술 스택**: HTML5, CSS3, Vanilla JavaScript (외부 라이브러리 및 빌드 도구 없음)
 - **실행 방식**: `index.html` 파일을 브라우저에서 직접 열어 즉시 사용 가능
+- **배포**: GitHub Pages — https://songnpark0524-cloud.github.io/vibe-coding/
 - **데이터 저장**: 별도 백엔드 없이 브라우저의 `localStorage`를 사용해 할 일 목록과 테마 설정을 로컬에 영속화
 
 ---
