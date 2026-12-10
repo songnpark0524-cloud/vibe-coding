@@ -14,8 +14,9 @@ const list = document.getElementById("list");
 const empty = document.getElementById("empty");
 const countEl = document.getElementById("count");
 const todoMessage = document.getElementById("todoMessage");
-const itemType = document.getElementById("itemType");
-const parentSelect = document.getElementById("parentSelect");
+const todosCard = document.querySelector(".todos");
+const CATEGORY_COLOR_COUNT = 6;
+const PROJECT_COLOR_COUNT = 6;
 
 progress.style.strokeDasharray = String(CIRC);
 
@@ -24,6 +25,7 @@ let totalSeconds = durationMinutes * 60;
 let remaining = totalSeconds;
 let running = false;
 let timerId = null;
+let draggedTodoId = null;
 const loadedTodos = loadTodos();
 let todos = loadedTodos.todos;
 let canWriteTodos = loadedTodos.canWrite;
@@ -41,13 +43,17 @@ function validTodoData(data) {
     if (typeof item.isExpanded !== "boolean") return false;
     ids.add(item.id);
     if (item.type === "category") {
-      if (item.parentId !== null || "done" in item || "priority" in item || "pomodoroCount" in item) return false;
+      if (item.parentId !== null || ("done" in item && typeof item.done !== "boolean") ||
+          "priority" in item || "pomodoroCount" in item ||
+          "colorIndex" in item && !validColorIndex(item.colorIndex, "category")) return false;
     } else if (item.type === "project") {
-      if (typeof item.parentId !== "string" || typeof item.done !== "boolean" || "priority" in item || "pomodoroCount" in item) return false;
+      if (typeof item.parentId !== "string" || typeof item.done !== "boolean" ||
+          "priority" in item || "pomodoroCount" in item ||
+          "colorIndex" in item && !validColorIndex(item.colorIndex, "project")) return false;
     } else if (item.type === "task") {
       if (typeof item.parentId !== "string" || typeof item.done !== "boolean" ||
           !["high", "normal", "low"].includes(item.priority) ||
-          !Number.isInteger(item.pomodoroCount) || item.pomodoroCount < 0 || item.isExpanded) return false;
+          !Number.isInteger(item.pomodoroCount) || item.pomodoroCount < 0 || item.isExpanded || "colorIndex" in item) return false;
     } else {
       return false;
     }
@@ -56,6 +62,33 @@ function validTodoData(data) {
     if (item.type === "category") return true;
     const parent = data.todos.find((candidate) => candidate.id === item.parentId);
     return parent && parent.type === (item.type === "project" ? "category" : "project");
+  });
+}
+
+function validColorIndex(value, type) {
+  return Number.isInteger(value) && value >= 0 &&
+    value < (type === "project" ? PROJECT_COLOR_COUNT : CATEGORY_COLOR_COUNT);
+}
+
+function normalizeTreeData(items) {
+  let categoryIndex = 0;
+  let projectIndex = 0;
+  items.forEach((item) => {
+    if (item.type === "category") {
+      if (!validColorIndex(item.colorIndex, "category")) item.colorIndex = categoryIndex % CATEGORY_COLOR_COUNT;
+      categoryIndex += 1;
+    } else if (item.type === "project") {
+      if (!validColorIndex(item.colorIndex, "project")) item.colorIndex = projectIndex % PROJECT_COLOR_COUNT;
+      projectIndex += 1;
+    }
+  });
+  items.filter((item) => item.type === "category" || item.type === "project").forEach((item) => {
+    const hasChildren = items.some((child) => child.parentId === item.id);
+    if (!hasChildren) item.isExpanded = true;
+    if (item.type === "category") {
+      if (hasChildren) delete item.done;
+      else if (typeof item.done !== "boolean") item.done = false;
+    }
   });
 }
 
@@ -92,6 +125,15 @@ function loadTodos() {
   }
   if (!validTodoData(saved)) {
     return { todos: [], canWrite: false, message: "저장된 할 일 데이터의 버전 또는 구조를 지원하지 않습니다. 기존 데이터를 덮어쓰지 않았습니다." };
+  }
+  const original = JSON.stringify(saved.todos);
+  normalizeTreeData(saved.todos);
+  if (JSON.stringify(saved.todos) !== original) {
+    try {
+      localStorage.setItem("focus-todos", JSON.stringify(saved));
+    } catch {
+      return { todos: saved.todos, canWrite: false, message: "트리 상태를 저장하지 못했습니다. 저장소 공간을 확인해 주세요." };
+    }
   }
   return { todos: saved.todos, canWrite: true };
 }
@@ -306,31 +348,241 @@ function deleteNode(item) {
   }
   updateTodos(() => {
     todos = todos.filter((todo) => !ids.has(todo.id));
+    normalizeTreeData(todos);
   });
 }
+
+function treeDepth(type) {
+  return type === "category" ? 1 : type === "project" ? 2 : 3;
+}
+
+function getSubtree(sourceId) {
+  const root = todos.find((item) => item.id === sourceId);
+  if (!root) return [];
+  const result = [{ item: root, relativeDepth: 0 }];
+  for (let index = 0; index < result.length; index += 1) {
+    const current = result[index];
+    childrenOf(current.item.id).forEach((child) => {
+      result.push({ item: child, relativeDepth: current.relativeDepth + 1 });
+    });
+  }
+  return result;
+}
+
+function subtreeHeight(sourceId) {
+  const descendants = getSubtree(sourceId);
+  return descendants.reduce((height, entry) => Math.max(height, entry.relativeDepth), 0);
+}
+
+function getDropValidation(sourceId, targetId, zone) {
+  const source = todos.find((item) => item.id === sourceId);
+  const target = todos.find((item) => item.id === targetId);
+  if (!source || !target || sourceId === targetId) return false;
+  const subtreeIds = new Set(getSubtree(sourceId).map((entry) => entry.item.id));
+  if (subtreeIds.has(targetId)) return false;
+  if (zone === "before" || zone === "after") return source.type === target.type;
+  if (zone !== "into" || source.parentId === target.id) return false;
+  const targetDepth = treeDepth(target.type);
+  if (target.type === "task" || source.type === "category" && childrenOf(source.id).length > 0) return false;
+  return targetDepth + 1 + subtreeHeight(sourceId) <= 3;
+}
+
+function convertNodeType(item, type) {
+  if (item.type === type) return;
+  const done = typeof item.done === "boolean" ? item.done : false;
+  item.type = type;
+  if (type === "category") {
+    item.done = done;
+    delete item.priority;
+    delete item.pomodoroCount;
+    if (!validColorIndex(item.colorIndex, "category")) {
+      item.colorIndex = todos.filter((todo) => todo.type === "category").length % CATEGORY_COLOR_COUNT;
+    }
+  } else if (type === "project") {
+    item.done = done;
+    delete item.priority;
+    delete item.pomodoroCount;
+    if (!validColorIndex(item.colorIndex, "project")) {
+      item.colorIndex = todos.filter((todo) => todo.type === "project").length % PROJECT_COLOR_COUNT;
+    }
+  } else {
+    item.done = done;
+    item.priority = ["high", "normal", "low"].includes(item.priority) ? item.priority : "normal";
+    item.pomodoroCount = Number.isInteger(item.pomodoroCount) && item.pomodoroCount >= 0 ? item.pomodoroCount : 0;
+    item.isExpanded = false;
+    delete item.colorIndex;
+  }
+}
+
+function normalizeGroupState() {
+  todos.filter((item) => item.type === "category" || item.type === "project").forEach((item) => {
+    const hasChildren = childrenOf(item.id).length > 0;
+    if (!hasChildren) item.isExpanded = true;
+    if (item.type === "category") {
+      if (hasChildren) delete item.done;
+      else if (typeof item.done !== "boolean") item.done = false;
+    }
+  });
+}
+
+function moveToRoot(sourceId) {
+  if (subtreeHeight(sourceId) + 1 > 3) return;
+  updateTodos(() => {
+    const subtree = getSubtree(sourceId);
+    const sourceIndex = todos.findIndex((item) => item.id === sourceId);
+    const source = todos.splice(sourceIndex, 1)[0];
+    source.parentId = null;
+    subtree.forEach((entry) => {
+      convertNodeType(entry.item, entry.relativeDepth === 0 ? "category" :
+        entry.relativeDepth === 1 ? "project" : "task");
+    });
+    todos.push(source);
+    normalizeGroupState();
+  });
+}
+
+function moveToRow(sourceId, targetId, zone) {
+  if (!getDropValidation(sourceId, targetId, zone)) return;
+  updateTodos(() => {
+    const subtree = getSubtree(sourceId);
+    const source = todos.find((item) => item.id === sourceId);
+    const target = todos.find((item) => item.id === targetId);
+    const sourceDepth = treeDepth(source.type);
+    const targetDepth = treeDepth(target.type);
+    const destinationDepth = zone === "into" ? targetDepth + 1 : sourceDepth;
+    const destinationParent = zone === "into" ? target.id : target.parentId;
+    todos.splice(todos.indexOf(source), 1);
+    source.parentId = destinationParent;
+    subtree.forEach((entry) => {
+      const newDepth = destinationDepth + entry.relativeDepth;
+      const newType = newDepth === 1 ? "category" : newDepth === 2 ? "project" : "task";
+      convertNodeType(entry.item, newType);
+    });
+
+    const targetIndex = todos.findIndex((item) => item.id === targetId);
+    const insertionIndex = zone === "into" ? targetIndex + 1 : targetIndex + (zone === "after" ? 1 : 0);
+    todos.splice(insertionIndex, 0, source);
+    normalizeGroupState();
+  });
+}
+
+function clearDropIndicators() {
+  todosCard.classList.remove("root-drop-active");
+  list.querySelectorAll(".drop-before, .drop-after, .drop-into, .drop-blocked").forEach((row) => {
+    row.classList.remove("drop-before", "drop-after", "drop-into", "drop-blocked");
+    delete row.dataset.dropZone;
+  });
+}
+
+function isRootDropTarget(target) {
+  if (!(target instanceof Element) || target.closest(".composer, .todos-head, .tree-row")) return false;
+  return target === todosCard || target === list || list.contains(target) ||
+    target === empty || target === todoMessage;
+}
+
+function dropZoneFor(row, clientY) {
+  const bounds = row.getBoundingClientRect();
+  const position = (clientY - bounds.top) / bounds.height;
+  if (position < 0.24) return "before";
+  if (position > 0.76) return "after";
+  return "into";
+}
+
+todosCard.addEventListener("dragstart", (event) => {
+  const row = event.target.closest(".tree-row");
+  if (!row || !canWriteTodos) {
+    event.preventDefault();
+    return;
+  }
+  draggedTodoId = row.dataset.id;
+  row.classList.add("dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", draggedTodoId);
+});
+
+todosCard.addEventListener("dragover", (event) => {
+  if (!draggedTodoId) return;
+  event.preventDefault();
+  clearDropIndicators();
+  const row = event.target.closest(".tree-row");
+  if (row) {
+    const zone = dropZoneFor(row, event.clientY);
+    const allowed = getDropValidation(draggedTodoId, row.dataset.id, zone);
+    row.dataset.dropZone = zone;
+    row.classList.add(allowed ? "drop-" + zone : "drop-blocked");
+    event.dataTransfer.dropEffect = allowed ? "move" : "none";
+  } else if (isRootDropTarget(event.target) && subtreeHeight(draggedTodoId) + 1 <= 3) {
+    todosCard.classList.add("root-drop-active");
+    event.dataTransfer.dropEffect = "move";
+  } else {
+    event.dataTransfer.dropEffect = "none";
+  }
+});
+
+todosCard.addEventListener("drop", (event) => {
+  if (!draggedTodoId) return;
+  event.preventDefault();
+  const row = event.target.closest(".tree-row");
+  if (row) {
+    const zone = dropZoneFor(row, event.clientY);
+    moveToRow(draggedTodoId, row.dataset.id, zone);
+  } else if (isRootDropTarget(event.target)) {
+    moveToRoot(draggedTodoId);
+  }
+  clearDropIndicators();
+});
+
+todosCard.addEventListener("dragend", () => {
+  draggedTodoId = null;
+  todosCard.querySelectorAll(".dragging").forEach((row) => row.classList.remove("dragging"));
+  clearDropIndicators();
+});
 
 function createRow(item) {
   const li = document.createElement("li");
   li.className = "tree-node";
   const row = document.createElement("div");
-  row.className = "tree-row " + item.type + "-row" + (item.done ? " done" : "");
+  const hasChildren = item.type !== "task" && childrenOf(item.id).length > 0;
+  const isCollapsed = hasChildren && !item.isExpanded;
+  const isCategoryLeaf = item.type === "category" && !hasChildren;
+  row.className = "tree-row " + item.type + "-row" +
+    (isCategoryLeaf ? " category-leaf" : "") +
+    (item.done ? " done" : "") + (isCollapsed ? " is-collapsed" : "");
+  row.dataset.id = item.id;
+  row.draggable = true;
+  if (item.type === "category") row.style.setProperty("--node-color", "var(--category-color-" + item.colorIndex + ")");
+  if (item.type === "project") row.style.setProperty("--project-color", "var(--project-color-" + item.colorIndex + ")");
 
-  if (item.type !== "task") {
+  if (hasChildren) {
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "tree-toggle";
-    toggle.textContent = item.isExpanded ? "▼" : "▶";
     toggle.setAttribute("aria-expanded", String(item.isExpanded));
     toggle.setAttribute("aria-label", item.text + (item.isExpanded ? " 접기" : " 펼치기"));
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("class", "chevron-icon");
+    chevron.setAttribute("viewBox", "0 0 16 16");
+    chevron.setAttribute("width", "16");
+    chevron.setAttribute("height", "16");
+    chevron.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "m6 3 5 5-5 5");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    chevron.append(path);
+    toggle.append(chevron);
     toggle.addEventListener("click", () => toggleExpanded(item));
     row.append(toggle);
   }
 
-  if (item.type !== "category") {
+  if (item.type !== "category" || isCategoryLeaf) {
     const check = document.createElement("input");
     check.type = "checkbox";
     check.className = "check";
-    check.checked = item.done;
+    check.checked = Boolean(item.done);
     check.setAttribute("aria-label", item.text + " 완료 표시");
     check.addEventListener("change", () => {
       updateTodos(() => {
@@ -351,7 +603,7 @@ function createRow(item) {
   text.addEventListener("click", () => beginEdit(item, text));
   row.append(text);
 
-  if (item.type !== "task" && !item.isExpanded) {
+  if (isCollapsed) {
     const stats = descendantStats(item);
     const summary = document.createElement("span");
     summary.className = "tree-summary";
@@ -368,7 +620,7 @@ function createRow(item) {
   row.append(del);
   li.append(row);
 
-  if (item.type !== "task" && item.isExpanded) {
+  if (hasChildren && item.isExpanded) {
     const children = childrenOf(item.id);
     if (children.length) {
       const nested = document.createElement("ul");
@@ -380,81 +632,33 @@ function createRow(item) {
   return li;
 }
 
-function updateParentOptions() {
-  const type = itemType.value;
-  const parentType = type === "project" ? "category" : type === "task" ? "project" : null;
-  parentSelect.replaceChildren();
-  parentSelect.hidden = !parentType;
-  if (!parentType) return;
-
-  const parents = todos.filter((item) => item.type === parentType);
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = parentType === "category" ? "대분류 선택" : "프로젝트 선택";
-  parentSelect.append(placeholder);
-  parents.forEach((parent) => {
-    const option = document.createElement("option");
-    option.value = parent.id;
-    option.textContent = parent.text;
-    parentSelect.append(option);
-  });
-  parentSelect.disabled = parents.length === 0 || !canWriteTodos;
-  if (!parents.length) {
-    placeholder.textContent = parentType === "category" ? "먼저 대분류를 추가하세요" : "먼저 프로젝트를 추가하세요";
-  }
-}
-
 function render() {
   list.replaceChildren();
-  const left = todos.filter((item) => item.type === "task" && !item.done).length;
+  const left = todos.filter((item) =>
+    (item.type === "task" || item.type === "category" && childrenOf(item.id).length === 0) && !item.done
+  ).length;
   countEl.textContent = "남은 할 일 " + left + "개";
   empty.hidden = todos.length > 0;
   todos.filter((item) => item.type === "category").forEach((category) => list.append(createRow(category)));
-  itemType.disabled = !canWriteTodos;
   input.disabled = !canWriteTodos;
   form.querySelector('button[type="submit"]').disabled = !canWriteTodos;
-  updateParentOptions();
 }
 
-itemType.addEventListener("change", () => {
-  input.placeholder = itemType.value === "category" ? "대분류 이름을 입력하세요" :
-    itemType.value === "project" ? "프로젝트 이름을 입력하세요" : "세부 할 일을 입력하세요";
-  updateParentOptions();
-});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = input.value.trim();
-  const type = itemType.value;
   if (!text) return;
-  const parentId = type === "category" ? null : parentSelect.value;
-  if (type !== "category" && !parentId) {
-    showTodoMessage(type === "project" ? "프로젝트를 추가하려면 먼저 대분류를 만들어 주세요." : "할 일을 추가하려면 먼저 프로젝트를 만들어 주세요.");
-    return;
-  }
   const newItem = {
     id: makeId(),
-    type,
+    type: "category",
     text,
-    parentId,
-    isExpanded: type !== "task"
+    parentId: null,
+    done: false,
+    isExpanded: true,
+    colorIndex: todos.filter((item) => item.type === "category").length % CATEGORY_COLOR_COUNT
   };
-  if (type !== "category") newItem.done = false;
-  if (type === "task") {
-    newItem.priority = "normal";
-    newItem.pomodoroCount = 0;
-  }
   const success = updateTodos(() => {
-    if (parentId) {
-      const parent = todos.find((item) => item.id === parentId);
-      parent.isExpanded = true;
-      if (parent.type === "project") {
-        const category = todos.find((item) => item.id === parent.parentId);
-        category.isExpanded = true;
-      }
-    }
-    const firstSibling = todos.findIndex((item) => item.parentId === parentId && item.type === type);
-    if (firstSibling < 0) todos.push(newItem);
-    else todos.splice(firstSibling, 0, newItem);
+    todos.unshift(newItem);
   });
   if (success) {
     input.value = "";
