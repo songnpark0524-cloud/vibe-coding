@@ -45,9 +45,22 @@
           <span class="count" id="count">남은 할 일 0개</span>
         </div>
         <form class="composer" id="form">
-          <input id="input" type="text" maxlength="80" placeholder="할 일을 입력하세요" aria-label="할 일 입력" />
-          <button class="primary" type="submit">추가</button>
+          <div class="composer-row">
+            <label class="sr-only" for="itemType">항목 종류</label>
+            <select id="itemType" aria-label="항목 종류">
+              <option value="category">대분류</option>
+              <option value="project">프로젝트</option>
+              <option value="task">할 일</option>
+            </select>
+            <label class="sr-only" for="parentSelect">상위 항목</label>
+            <select id="parentSelect" aria-label="상위 항목"></select>
+          </div>
+          <div class="composer-row">
+            <input id="input" type="text" maxlength="80" placeholder="대분류 이름을 입력하세요" aria-label="항목 이름 입력" />
+            <button class="primary" type="submit">추가</button>
+          </div>
         </form>
+        <p class="todo-message" id="todoMessage" role="status" aria-live="polite"></p>
         <ul id="list"></ul>
         <p class="empty" id="empty">아직 할 일이 없어요. 위에 적어 보세요.</p>
       </section>
