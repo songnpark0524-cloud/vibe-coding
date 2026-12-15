@@ -23,6 +23,12 @@
   --project-color-3: #e9e9df;
   --project-color-4: #e9e2df;
   --project-color-5: #e0e7e8;
+  --priority-high-bg: #fee2e2;
+  --priority-high-ink: #991b1b;
+  --priority-normal-bg: #dbeafe;
+  --priority-normal-ink: #1d4ed8;
+  --priority-low-bg: #e7e5e4;
+  --priority-low-ink: #57534e;
 }
 
 [data-theme="dark"] {
@@ -50,6 +56,12 @@
   --project-color-3: #37372f;
   --project-color-4: #393230;
   --project-color-5: #2e3739;
+  --priority-high-bg: #4c2525;
+  --priority-high-ink: #fecaca;
+  --priority-normal-bg: #1e3a5f;
+  --priority-normal-ink: #bfdbfe;
+  --priority-low-bg: #3b3835;
+  --priority-low-ink: #d6d3d1;
 }
 
 * { box-sizing: border-box; }
@@ -242,6 +254,29 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .count { color: var(--muted); font-size: 13px; }
 
+.filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+
+.filter-tab {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 11px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.filter-tab[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .composer {
   display: grid;
   gap: 8px;
@@ -332,7 +367,11 @@ ul {
 }
 
 .tree-row.category-row.category-leaf {
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.tree-row.task-row {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
 .tree-row.project-row {
@@ -347,7 +386,7 @@ ul {
   border-left: 4px solid var(--node-color);
 }
 
-.tree-row.project-row {
+.tree-row.project-row.has-tasks {
   background: var(--project-color);
 }
 
@@ -474,6 +513,26 @@ button.icon {
 }
 
 .tree-row .icon { flex: none; }
+
+.priority-badge {
+  border: 0;
+  border-radius: 999px;
+  width: fit-content;
+  height: auto;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+  align-self: center;
+  justify-self: start;
+  cursor: pointer;
+}
+
+.priority-high { background: var(--priority-high-bg); color: var(--priority-high-ink); }
+.priority-normal { background: var(--priority-normal-bg); color: var(--priority-normal-ink); }
+.priority-low { background: var(--priority-low-bg); color: var(--priority-low-ink); }
 
 .empty {
   margin: 28px 0 12px;

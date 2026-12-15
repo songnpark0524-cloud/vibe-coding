@@ -15,8 +15,12 @@ const empty = document.getElementById("empty");
 const countEl = document.getElementById("count");
 const todoMessage = document.getElementById("todoMessage");
 const todosCard = document.querySelector(".todos");
+const filterTabs = document.getElementById("filterTabs");
+const filteredEmpty = document.getElementById("filteredEmpty");
 const CATEGORY_COLOR_COUNT = 6;
 const PROJECT_COLOR_COUNT = 6;
+const PRIORITY_LABELS = { high: "높음", normal: "보통", low: "낮음" };
+const PRIORITY_ORDER = ["normal", "high", "low"];
 
 progress.style.strokeDasharray = String(CIRC);
 
@@ -26,6 +30,7 @@ let remaining = totalSeconds;
 let running = false;
 let timerId = null;
 let draggedTodoId = null;
+let activeFilter = "all";
 const loadedTodos = loadTodos();
 let todos = loadedTodos.todos;
 let canWriteTodos = loadedTodos.canWrite;
@@ -34,26 +39,34 @@ function showTodoMessage(message) {
   todoMessage.textContent = message;
 }
 
+function isLeafTask(node, items) {
+  const collection = items || todos;
+  return !collection.some((item) => item.parentId === node.id);
+}
+
 function validTodoData(data) {
   if (!data || data.schemaVersion !== 2 || !Array.isArray(data.todos)) return false;
   const ids = new Set();
   for (const item of data.todos) {
     if (!item || typeof item.id !== "string" || !item.id.trim() || ids.has(item.id)) return false;
     if (typeof item.text !== "string" || item.text.trim() !== item.text || item.text.length < 1 || item.text.length > 80) return false;
-    if (typeof item.isExpanded !== "boolean") return false;
+    if ("isExpanded" in item && typeof item.isExpanded !== "boolean") return false;
     ids.add(item.id);
     if (item.type === "category") {
       if (item.parentId !== null || ("done" in item && typeof item.done !== "boolean") ||
-          "priority" in item || "pomodoroCount" in item ||
+          "priority" in item && !Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority) ||
+          "pomodoroCount" in item ||
           "colorIndex" in item && !validColorIndex(item.colorIndex, "category")) return false;
     } else if (item.type === "project") {
       if (typeof item.parentId !== "string" || typeof item.done !== "boolean" ||
-          "priority" in item || "pomodoroCount" in item ||
+          "priority" in item && !Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority) ||
+          "pomodoroCount" in item ||
           "colorIndex" in item && !validColorIndex(item.colorIndex, "project")) return false;
     } else if (item.type === "task") {
       if (typeof item.parentId !== "string" || typeof item.done !== "boolean" ||
-          !["high", "normal", "low"].includes(item.priority) ||
-          !Number.isInteger(item.pomodoroCount) || item.pomodoroCount < 0 || item.isExpanded || "colorIndex" in item) return false;
+          "priority" in item && !Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority) ||
+          "pomodoroCount" in item && (!Number.isInteger(item.pomodoroCount) || item.pomodoroCount < 0) ||
+          item.isExpanded || "colorIndex" in item) return false;
     } else {
       return false;
     }
@@ -81,14 +94,23 @@ function normalizeTreeData(items) {
       if (!validColorIndex(item.colorIndex, "project")) item.colorIndex = projectIndex % PROJECT_COLOR_COUNT;
       projectIndex += 1;
     }
+    if (typeof item.isExpanded !== "boolean") item.isExpanded = item.type !== "task";
+    if (item.type === "task") {
+      if (!Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority)) item.priority = "normal";
+      if (!Number.isInteger(item.pomodoroCount) || item.pomodoroCount < 0) item.pomodoroCount = 0;
+    }
   });
   items.filter((item) => item.type === "category" || item.type === "project").forEach((item) => {
-    const hasChildren = items.some((child) => child.parentId === item.id);
-    if (!hasChildren) item.isExpanded = true;
+    const leaf = isLeafTask(item, items);
+    if (leaf) item.isExpanded = true;
     if (item.type === "category") {
-      if (hasChildren) delete item.done;
-      else if (typeof item.done !== "boolean") item.done = false;
+      if (!leaf) {
+        delete item.done;
+      } else {
+        if (typeof item.done !== "boolean") item.done = false;
+      }
     }
+    if (leaf && !Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority)) item.priority = "normal";
   });
 }
 
@@ -320,9 +342,10 @@ function descendantStats(item) {
     descendants.push(child);
     pending.push(...childrenOf(child.id));
   }
+  const leafTasks = descendants.filter((child) => isLeafTask(child));
   return {
-    total: descendants.length,
-    done: descendants.filter((child) => child.type === "task" && child.done).length
+    total: leafTasks.length,
+    done: leafTasks.filter((child) => child.done).length
   };
 }
 
@@ -334,7 +357,7 @@ function toggleExpanded(item) {
 }
 
 function deleteNode(item) {
-  if (item.type !== "task" && !window.confirm("이 항목과 하위 항목을 모두 삭제할까요?")) return;
+  if (!isLeafTask(item) && !window.confirm("이 항목과 하위 항목을 모두 삭제할까요?")) return;
   const ids = new Set([item.id]);
   let changed = true;
   while (changed) {
@@ -393,14 +416,12 @@ function convertNodeType(item, type) {
   item.type = type;
   if (type === "category") {
     item.done = done;
-    delete item.priority;
     delete item.pomodoroCount;
     if (!validColorIndex(item.colorIndex, "category")) {
       item.colorIndex = todos.filter((todo) => todo.type === "category").length % CATEGORY_COLOR_COUNT;
     }
   } else if (type === "project") {
     item.done = done;
-    delete item.priority;
     delete item.pomodoroCount;
     if (!validColorIndex(item.colorIndex, "project")) {
       item.colorIndex = todos.filter((todo) => todo.type === "project").length % PROJECT_COLOR_COUNT;
@@ -419,8 +440,12 @@ function normalizeGroupState() {
     const hasChildren = childrenOf(item.id).length > 0;
     if (!hasChildren) item.isExpanded = true;
     if (item.type === "category") {
-      if (hasChildren) delete item.done;
-      else if (typeof item.done !== "boolean") item.done = false;
+      if (hasChildren) {
+        delete item.done;
+      } else {
+        if (typeof item.done !== "boolean") item.done = false;
+        if (!Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, item.priority)) item.priority = "normal";
+      }
     }
   });
 }
@@ -436,7 +461,7 @@ function moveToRoot(sourceId) {
       convertNodeType(entry.item, entry.relativeDepth === 0 ? "category" :
         entry.relativeDepth === 1 ? "project" : "task");
     });
-    todos.push(source);
+    todos.unshift(source);
     normalizeGroupState();
   });
 }
@@ -538,27 +563,34 @@ todosCard.addEventListener("dragend", () => {
   clearDropIndicators();
 });
 
-function createRow(item) {
+function createRow(item, visibleChildren, isExpanded) {
   const li = document.createElement("li");
   li.className = "tree-node";
   const row = document.createElement("div");
-  const hasChildren = item.type !== "task" && childrenOf(item.id).length > 0;
-  const isCollapsed = hasChildren && !item.isExpanded;
-  const isCategoryLeaf = item.type === "category" && !hasChildren;
+  const allChildren = isLeafTask(item) ? [] : childrenOf(item.id);
+  const hasChildren = allChildren.length > 0;
+  const expanded = isExpanded === undefined ? item.isExpanded : isExpanded;
+  const isCollapsed = hasChildren && !expanded;
+  const leafTask = isLeafTask(item);
+  const isCategoryLeaf = item.type === "category" && leafTask;
+  const hasProjectTasks = item.type === "project" && hasChildren;
   row.className = "tree-row " + item.type + "-row" +
     (isCategoryLeaf ? " category-leaf" : "") +
+    (hasProjectTasks ? " has-tasks" : "") +
     (item.done ? " done" : "") + (isCollapsed ? " is-collapsed" : "");
   row.dataset.id = item.id;
   row.draggable = true;
   if (item.type === "category") row.style.setProperty("--node-color", "var(--category-color-" + item.colorIndex + ")");
-  if (item.type === "project") row.style.setProperty("--project-color", "var(--project-color-" + item.colorIndex + ")");
+  if (hasProjectTasks) row.style.setProperty("--project-color", "var(--project-color-" + item.colorIndex + ")");
 
   if (hasChildren) {
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "tree-toggle";
-    toggle.setAttribute("aria-expanded", String(item.isExpanded));
-    toggle.setAttribute("aria-label", item.text + (item.isExpanded ? " 접기" : " 펼치기"));
+    toggle.setAttribute("aria-expanded", String(expanded));
+    const temporarilyExpanded = expanded && !item.isExpanded;
+    toggle.setAttribute("aria-label", item.text + (temporarilyExpanded ? " 펼침 (높은 우선순위 필터)" : expanded ? " 접기" : " 펼치기"));
+    toggle.disabled = temporarilyExpanded;
     const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     chevron.setAttribute("class", "chevron-icon");
     chevron.setAttribute("viewBox", "0 0 16 16");
@@ -603,6 +635,23 @@ function createRow(item) {
   text.addEventListener("click", () => beginEdit(item, text));
   row.append(text);
 
+  if (leafTask) {
+    const priority = document.createElement("button");
+    const priorityIndex = PRIORITY_ORDER.indexOf(item.priority);
+    priority.type = "button";
+    priority.className = "priority-badge priority-" + item.priority;
+    priority.textContent = PRIORITY_LABELS[item.priority];
+    priority.setAttribute("aria-label", PRIORITY_LABELS[item.priority] + " 우선순위. 클릭하여 변경");
+    priority.title = "우선순위 변경";
+    priority.addEventListener("click", () => {
+      updateTodos(() => {
+        const current = todos.find((todo) => todo.id === item.id);
+        current.priority = PRIORITY_ORDER[(priorityIndex + 1) % PRIORITY_ORDER.length];
+      });
+    });
+    row.append(priority);
+  }
+
   if (isCollapsed) {
     const stats = descendantStats(item);
     const summary = document.createElement("span");
@@ -620,26 +669,62 @@ function createRow(item) {
   row.append(del);
   li.append(row);
 
-  if (hasChildren && item.isExpanded) {
-    const children = childrenOf(item.id);
+  if (hasChildren && expanded) {
+    const children = visibleChildren || [];
     if (children.length) {
       const nested = document.createElement("ul");
       nested.className = "tree-children";
-      children.forEach((child) => nested.append(createRow(child)));
+      children.forEach((child) => nested.append(child));
       li.append(nested);
     }
   }
   return li;
 }
 
+function matchesFilter(item) {
+  if (activeFilter === "all") return true;
+  return isLeafTask(item) && item.priority === "high";
+}
+
+function hasHighPriorityDescendant(item) {
+  if (isLeafTask(item)) return item.priority === "high";
+  const children = childrenOf(item.id);
+  if (!children.length) return item.type === "category" && item.priority === "high";
+  return children.some(hasHighPriorityDescendant);
+}
+
+function createFilteredRow(item) {
+  const children = isLeafTask(item) ? [] : childrenOf(item.id);
+  const expanded = item.isExpanded ||
+    activeFilter === "high" && children.length > 0 && hasHighPriorityDescendant(item);
+  if (children.length && !expanded) {
+    return activeFilter === "all" ? createRow(item, [], false) : null;
+  }
+  const visibleChildren = children.map(createFilteredRow).filter(Boolean);
+  if (activeFilter === "high" && children.length > 0 && visibleChildren.length === 0) return null;
+  if (!children.length && !matchesFilter(item)) return null;
+  return createRow(item, visibleChildren, expanded);
+}
+
+filterTabs.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-filter]");
+  if (!button) return;
+  activeFilter = button.dataset.filter;
+  filterTabs.querySelectorAll("[data-filter]").forEach((tab) => {
+    tab.setAttribute("aria-pressed", String(tab === button));
+  });
+  render();
+});
+
 function render() {
   list.replaceChildren();
-  const left = todos.filter((item) =>
-    (item.type === "task" || item.type === "category" && childrenOf(item.id).length === 0) && !item.done
-  ).length;
+  const left = todos.filter((item) => isLeafTask(item) && !item.done).length;
   countEl.textContent = "남은 할 일 " + left + "개";
+  const categories = todos.filter((item) => item.type === "category");
+  const visibleCategories = categories.map(createFilteredRow).filter(Boolean);
+  visibleCategories.forEach((category) => list.append(category));
   empty.hidden = todos.length > 0;
-  todos.filter((item) => item.type === "category").forEach((category) => list.append(createRow(category)));
+  filteredEmpty.hidden = todos.length === 0 || activeFilter === "all" || visibleCategories.length > 0;
   input.disabled = !canWriteTodos;
   form.querySelector('button[type="submit"]').disabled = !canWriteTodos;
 }
@@ -654,6 +739,7 @@ form.addEventListener("submit", (event) => {
     text,
     parentId: null,
     done: false,
+    priority: "normal",
     isExpanded: true,
     colorIndex: todos.filter((item) => item.type === "category").length % CATEGORY_COLOR_COUNT
   };
